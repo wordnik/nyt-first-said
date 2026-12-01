@@ -43,7 +43,7 @@ class ParsersSuite(unittest.TestCase):
         site = target_sites.get("sciam")
         parse = parse_fns.get(site.get("parser_name"))
         parser_params = site.get("parser_params", {})
-        parser_params.update({ "html": html }) 
+        parser_params.update({ "html": html })
 
         parsed = parse(**parser_params)
         # with open("test/fixtures/sciam-example-contents.txt", "w") as out:
@@ -74,7 +74,7 @@ class ParsersSuite(unittest.TestCase):
         parser_params.update({ "url": "https://www.nytimes.com/#site-content" }) 
 
         parsed = parse(**parser_params)
-        self.assertEqual(parsed["body"], "", "Gets no content but does not cash.")
+        self.assertEqual(parsed["body"], "", "Gets no content but does not crash.")
 
     def test_lawyersweekly_page(self):
         self.maxDiff = None
