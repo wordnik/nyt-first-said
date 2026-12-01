@@ -350,6 +350,7 @@ def run_brush(parser_name, parser_params):
             strategy = strategies_unused.pop()
             run_brush(**strategy)
 
-run_brush(site.get("parser_name"), site.get("parser_params"))
+if __name__ == '__main__':
+    run_brush(site.get("parser_name"), site.get("parser_params"))
 
 browser.close()
