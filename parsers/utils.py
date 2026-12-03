@@ -60,9 +60,8 @@ def fill_out_sentence_object(word, sentence, article_url, date, meta, api):
     if type(meta) == dict:
         for key in ["documentTitle", "documentId", "description", "subjects"]:
             metadata[key] = meta[key]
-
-        sentence_obj["pubDate"] = meta["pubDate"]
-        sentence_obj["author"] = meta["author"]
+        sentence_obj["pubDate"] = meta.get("pubDate")
+        sentence_obj["author"] = meta.get("author")
     else:
         # meta is a Beautiful Soup element list in this case.
         metadata["documentTitle"] = get_meta_content_by_attr(meta, "property", "og:title")
