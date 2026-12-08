@@ -83,6 +83,12 @@ Then, run tests with `./tools/run-tests.sh`.
 
 You can try out the NYT parser with `python try_parser.py <NYT url>`.
 
+## Running on a single article
+
+You can try a run on a single article with the `process_single_article.py` script. Example usage:
+
+    python tools/process_single_article.py -c "test/fixtures/journal_com_ph_education-contents.html" -u "https://journal.com.ph/lifestyle/education/" -s journal.com.ph -m test/fixtures/journal_com_ph_meta.json
+
 # Running in development
 
 Use `./tools/scrape-site.sh <site id from target_sites.json>` to run locally.
