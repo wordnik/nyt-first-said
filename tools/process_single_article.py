@@ -36,4 +36,6 @@ with open(args.meta_path) as meta_file:
     meta_json = json.loads(meta_file.read())
     meta_file.close()
 
-process_article(content, args.url, args.site_name, meta_json, True, "master")
+res = process_article(content, args.url, args.site_name, meta_json, True, "master")
+print(res)
+print('Completed.')

@@ -132,16 +132,17 @@ def process_article(content, url, site_name, meta, revisit, branch):
     sentence_blob = TextBlob(text)
     for sentence in sentence_blob.sentences:
         sent_str = str(sentence)
+        trunc_sent = sent_str[0:60] + '...'
         if len(sentence.tokens) > 200:
-            logging.info(f"Skipping overly long sentence: {sent_str}")
+            logging.info(f"Skipping overly long sentence: {trunc_sent}")
             continue
 
         if contains_line_breaks(sent_str):
-            logging.info(f"Skipping sentence with linebreaks: {sent_str}")
+            logging.info(f"Skipping sentence with linebreaks: {trunc_sent}")
             continue
 
         if has_bad_char(sent_str):
-            logging.info(f"Skipping sentence with bad char: {sent_str}")
+            logging.info(f"Skipping sentence with bad char: {trunc_sent}")
             continue
 
         if has_username(sent_str):
@@ -153,7 +154,7 @@ def process_article(content, url, site_name, meta, revisit, branch):
             continue
 
         if not is_english(sent_str):
-            logging.info(f"Rejecting non-English string {sent_str}.")
+            logging.info(f"Rejecting non-English string {trunc_sent}.")
             continue
 
         for token in sentence.tokens:
