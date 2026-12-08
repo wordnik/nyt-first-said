@@ -23,7 +23,7 @@ from textblob import TextBlob
 from utils.sentence_filters import (
     has_balanced_punctuation,
     contains_line_breaks,
-    word_has_bad_char,
+    has_bad_char,
 )
 from utils.language import is_english
 from datetime import date
@@ -138,6 +138,10 @@ def process_article(content, url, site_name, meta, revisit, branch):
 
         if contains_line_breaks(sent_str):
             logging.info(f"Skipping sentence with linebreaks: {sent_str}")
+            continue
+
+        if has_bad_char(sent_str):
+            logging.info(f"Skipping sentence with bad char: {sent_str}")
             continue
 
         if has_username(sent_str):
