@@ -52,7 +52,7 @@ def ok_word(s):
     if not s.islower():
         return False
 
-    if word_has_bad_char(s):
+    if has_bad_char(s):
         return False
 
     return not any(i.isdigit() or i in "(.@/#-_[" for i in s)
