@@ -1,8 +1,9 @@
 import regex
+import re
 
 close_punc_for_open_punc = { '"': '"', '“': "”" }
 open_punc_for_close_punc = {v: k for k, v in close_punc_for_open_punc.items()}
-invalid_word_exps = [
+invalid_exps = [
     r".*[\^=\+\\~].*"
 ]
 
@@ -24,8 +25,8 @@ def has_balanced_punctuation(s):
 def contains_line_breaks(s):
     return s.find("\n") != -1
 
-def word_has_bad_char(word):
-    for expr in invalid_word_exps:
-        if regex.match(expr, word) != None:
+def has_bad_char(s):
+    for expr in invalid_exps:
+        if regex.match(expr, s) != None:
             return True
     return False

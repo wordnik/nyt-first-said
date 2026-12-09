@@ -1,43 +1,26 @@
 # -*- coding: utf-8 -*-
 #!/usr/bin/python
 import sys
-import redis
 import string
 import time
 import os
 import json
 import argparse
-from datetime import date
-from textblob import TextBlob 
 import boto3
 import urllib.request as urllib2
-import random
 import logging
 
-from utils.word_count_cache import WordCountCache
-from utils.bloom_filter import BloomFilter
 from utils.summary import add_summary_line
 from utils.headless import HeadlessBrowser
 from utils.errors import ConfigError
-from utils.uninteresting_words import get_uninteresting_count_for_word, increment_uninteresting_count_for_word
-from utils.url_visits import log_url_visit, was_url_visited
-from utils.text_cleaning import remove_punctuation, remove_trouble_characters, has_username, prepare_text_for_textblob
-from utils.sentence_filters import has_balanced_punctuation, contains_line_breaks, \
-word_has_bad_char
-from utils.language import is_english
-from parsers.api_check import does_example_exist
-from parsers.utils import fill_out_sentence_object, grab_url, get_feed_urls, split_words_by_unicode_punctuation
+from parsers.utils import grab_url, get_feed_urls
 from parsers.parse_fns import parse_fns
 from parsers.archive_bounce import download_via_archive
+from parsers.process_article import process_article
 
 articles_processed = 0
 new_words_found = 0
-today = date.today()
-s3 = boto3.client("s3")
 dynamo = boto3.client("dynamodb")
-enable_redis = False
-bloom_filter = BloomFilter(size=26576494, num_hashes=10)
-bloom_filter.load("data/bloom_filter.bits")
 browser = HeadlessBrowser()
 run_count = 0
 strategies_unused = [
@@ -45,13 +28,6 @@ strategies_unused = [
         { "parser_name": "custom_parent", "parser_params": { "parent_selector": "main" } },
         { "parser_name": "browser_article_based", "parser_params": {} },
         ]
-
-if enable_redis:
-    r = redis.StrictRedis(host="localhost", port=6379, db=0)
-else:
-    r = WordCountCache()
-
-date = today.isoformat()
 
 argparser = argparse.ArgumentParser()
 argparser.add_argument('site_name')
@@ -75,7 +51,7 @@ if not site:
 
 def report_disallowed_redirect(site_name, parser_name, e):
     logging.info(f"Disallowed redirect: {e.reason}")
-    res = dynamo.put_item(
+    dynamo.put_item(
         TableName="nyt-said-site-results",
         Item={
             "site": {"S": site_name},
@@ -87,133 +63,6 @@ def report_disallowed_redirect(site_name, parser_name, e):
 def humanize_url(article):
     return article.split("/")[-1].split(".html")[0].replace("-", " ")
 
-# Returns whether or not this example exists (as a 0 or 1). Even if the method
-# ends up posting the word, it may not make it all the way through the example
-# pipeline, so we return False in that case.
-def check_and_post_word(word, article_url, sentence, meta):
-    time.sleep(1)
-    print("API Checking Word: {}".format(word))
-    
-    example_exists = does_example_exist(word)
-    if example_exists:
-        print("We already have an example for {}".format(word))
-        return example_exists 
-
-    post(word, article_url, sentence, meta)
-
-    return example_exists 
-
-def post(word, article_url, sentence, meta, bucket="nyt-said-sentences"):
-    global new_words_found
-    try:
-        sentence_obj = fill_out_sentence_object(
-            word=word,
-            sentence=sentence,
-            article_url=article_url,
-            date=date,
-            meta=meta,
-            api=site["site"]
-        )
-        sentence_json = json.dumps(sentence_obj, indent=2)
-        if bucket == "nyt-said-sentences":
-            add_summary_line(f"New word: {sentence_obj['word']}. Example: {sentence_obj['text']}")
-        else:
-            logging.info(f"Uninteresting: {sentence_obj['word']}. Example: {sentence_obj['text']}")
-        obj_path = branch + "/" + word + ".json"
-        s3.put_object(Bucket=bucket, Key=obj_path,
-                      Body=sentence_json.encode(), ContentType="application/json")
-        new_words_found += 1
-    except UnicodeDecodeError as e:
-        print(e)
-
-def ok_word(s):
-    if s.endswith(".") or s.endswith("’"):  # trim trailing .
-        s = s[:-1]
-
-    if not s.islower():
-        return False
-
-    if word_has_bad_char(s):
-        return False
-
-    return not any(i.isdigit() or i in "(.@/#-_[" for i in s)
-
-def process_article(content, url, site_name, meta):
-    global articles_processed
-
-    if not args.revisit and was_url_visited(url):
-        logging.info(f"Skipping article at {url} because we've already visited it before.")
-        return
-
-    uninteresting_sentence_params = []
-    print("Processing Article")
-    text = prepare_text_for_textblob(str(content))
-    sentence_blob = TextBlob(text)
-    for sentence in sentence_blob.sentences:
-        sent_str = str(sentence)
-        if len(sentence.tokens) > 200:
-            logging.info(f"Skipping overly long sentence: {sent_str}")
-            continue
-
-        if contains_line_breaks(sent_str):
-            logging.info(f"Skipping sentence with linebreaks: {sent_str}")
-            continue
-
-        if has_username(sent_str):
-            # If the sentence has "@word" tokens, they will parse as separate
-            # "@" and "word" tokens, so we'll avoid this situation.
-            continue
-
-        if not has_balanced_punctuation(sent_str):
-            continue
-
-        if not is_english(sent_str):
-            logging.info(f"Rejecting non-English string {sent_str}.")
-            continue
-
-        for token in sentence.tokens:
-            # TODO: New inner loop with word split among tokens.
-            words = split_words_by_unicode_punctuation(
-                    remove_trouble_characters(remove_punctuation(token.string))
-            )
-            for word in words:
-                if len(word) < 2:
-                    continue
-                if bloom_filter.contains(word):
-                    # print("Word is in Bloom filter: {}.".format(word))
-                    if len(uninteresting_sentence_params) < 10:
-                        uninteresting_sentence_params.append({
-                            "word": word,
-                            "article_url": url,
-                            "sentence": sentence.string,
-                            "meta": meta,
-                            "bucket": "uninteresting-sentences"
-                        })
-                    continue
-
-                if ok_word(word):
-                    wkey = word
-                    cache_flag = r.get(wkey)
-                    if not cache_flag:
-                        # not in cache
-                        # NLTK part of speech tag list: https://stackoverflow.com/a/38264311/87798
-                        post_result = check_and_post_word(
-                            word, url, sentence.string, meta
-                        )
-                        # Multiply by 1 to cast the boolean into a number.
-                        r.set(wkey, 1 * post_result)
-
-    if len(uninteresting_sentence_params) > 0:
-        sentence_params = random.sample(uninteresting_sentence_params, 1)[0]
-        word = sentence_params.get("word").lower()
-        if word and get_uninteresting_count_for_word(word) < 1000:
-            post(**sentence_params)
-            increment_uninteresting_count_for_word(word)
-        else:
-            logging.info(f"We already have 1000 sentences for {word}.")
-
-    articles_processed += 1
-    log_url_visit(url, site_name)
 
 def process_links(links, parser_name, parser_params):
     global articles_processed
@@ -245,6 +94,7 @@ def process_links(links, parser_name, parser_params):
             process_with_request(link=link, site=site, parser_name=parser_name, parser_params=parser_params)
 
 def process_with_request(link, site, parser_name, parser_params):
+    global articles_processed, new_words_found
     content_url = link
 
     html = ""
@@ -270,11 +120,17 @@ def process_with_request(link, site, parser_name, parser_params):
     if parsed:
         body = parsed.get("body", "")
         if len(body) > 0:
-            process_article(body, link, site.get('site', '[unnamed]'), parsed.get("meta", {}))
+            res = process_article(body, link,
+                site.get('site', '[unnamed]'), parsed.get("meta", {}),
+                args.revisit, branch)
+            articles_processed += res.get('articles_processed', 0)
+            new_words_found += res.get('new_words_found', 0)
         else:
             logging.info(f"No body obtained via {parser_name} from {content_url}.")
 
 def process_with_browser(url, site, parser_name, parser_params):
+    global articles_processed, new_words_found
+
     parse = parse_fns.get(parser_name)
     site_name = site.get('site', '[unnamed]')
     if not parse:
@@ -285,7 +141,10 @@ def process_with_browser(url, site, parser_name, parser_params):
     # print(parsed)
     body = parsed.get("body")
     if body and len(body) > 0:
-        process_article(body, url, site_name, parsed.get("meta", {}))
+        res = process_article(body, url, site_name,
+            parsed.get("meta", {}), args.revisit, branch)
+        articles_processed += res.get('articles_processed', 0)
+        new_words_found += res.get('new_words_found', 0)
     else:
         logging.info(f"No body obtained via {parser_name} from {url}.")
         report_failure = parsed.get("report_failure_fn", None)
@@ -350,6 +209,7 @@ def run_brush(parser_name, parser_params):
             strategy = strategies_unused.pop()
             run_brush(**strategy)
 
-run_brush(site.get("parser_name"), site.get("parser_params"))
+if __name__ == '__main__':
+    run_brush(site.get("parser_name"), site.get("parser_params"))
 
 browser.close()
