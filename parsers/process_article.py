@@ -103,11 +103,14 @@ def post(
 def check_and_post_word(word, article_url, sentence, meta, date, site, branch):
     time.sleep(1)
     print("API Checking Word: {}".format(word))
+    new_words_found = 0
 
     example_exists = does_example_exist(word)
     if example_exists:
         print("We already have an example for {}".format(word))
-        return example_exists
+        return {
+            'example_exists': example_exists, 'new_words_found': new_words_found
+        }
 
     new_words_found = post(word, article_url, sentence, meta, date, site, branch)
 
